@@ -14,7 +14,6 @@ API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 
 st.set_page_config(
     page_title="SafeCall AI | Voice Agent Safety Monitor",
-    page_icon="🛡️",
     layout="wide",
 )
 
@@ -31,8 +30,8 @@ def _fetch_json(path: str, params: dict[str, Any] | None = None) -> Any:
 
 
 def main() -> None:
-    st.title("🛡️ SafeCall AI — Voice Agent Safety & Invariant Monitor")
-    st.caption(f"Connected to Backend API: `{API_BASE_URL}`")
+    st.title("SafeCall AI - Voice Agent Safety & Invariant Monitor")
+    st.caption(f"Backend API: `{API_BASE_URL}`")
 
     page = st.sidebar.radio(
         "Navigation",
@@ -167,7 +166,7 @@ def _render_investigation() -> None:
 
     st.markdown("### Transcript")
     for msg in detail.get("messages", []):
-        role_badge = "🤖 AGENT" if msg["speaker"] == "agent" else "👤 CUSTOMER"
+        role_badge = "AGENT" if msg["speaker"] == "agent" else "CUSTOMER"
         st.markdown(f"**Turn {msg['turn_index']} ({role_badge}):** {msg['text']}")
 
     st.markdown("### Detected Violations & Evidence")

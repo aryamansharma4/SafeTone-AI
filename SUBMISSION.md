@@ -1,51 +1,54 @@
-# SafeCall AI – Yubi Engineering Campus Challenge Submission
-
-- **Candidate Name**: `[Aryaman Sharma]`
-- **College & Roll Number**: `[VIT] | [23BCE10329]`
-- **GitHub Repository URL**: `[GITHUB_REPO_URL]`
-- **Final Git Commit SHA**: `[FINAL_GIT_COMMIT_SHA]`
+**Submission Header:** Problem 4 – AI Voice Agent Safety & Invariant Verification  
+**Candidate Name:** Aryaman Sharma  
+**Institution & Roll Identifier:** VIT | 23BCE10329  
+**GitHub Repository Link:** `<GITHUB_REPO_URL>`  
+**Target Commit Hash:** `<FINAL_GIT_COMMIT_SHA>`  
 
 ---
 
 ## 1. Problem Definition
-Autonomous voice agents handling 100,000+ daily financial calls can leak PII, bypass KYC verification, make prohibited return guarantees, or succumb to prompt injections. SafeCall AI provides continuous, auditable safety verification to ensure critical policy breaches are detected, scored, persisted, and alerted without silent drops.
+Autonomous voice agents handling 100,000+ daily financial calls can disclose PII to unverified callers, bypass KYC checks, make prohibited return guarantees, or comply with prompt injections. SafeCall AI provides an automated auditing and invariant-verification layer that evaluates call transcripts, enforces hard safety boundaries, scores risk, and persists full evidence so critical breaches are never silently dropped.
 
-## 2. Solution Approach & Use Case
-SafeCall AI audits multi-turn voice-agent transcripts in real time or asynchronously. Use case: a fintech lending voice agent handles loan inquiries and account unlocks. Before or after call completion, SafeCall AI normalizes the transcript, runs hybrid rule + contextual AI detection, verifies 8 formal invariants, assigns an explainable risk score (`0–100`), persists evidence to PostgreSQL, and triggers critical alerts.
+## 2. Solution Approach with usecase
+Consider a lending voice agent handling balance inquiries, card reactivations, and loan questions. SafeCall AI audits each transcript in real time (`POST /calls/analyze`) or asynchronously via a Redis worker pool (`POST /calls/batch`):
+1. Normalize speaker turns and compute a SHA-256 content hash.
+2. Run a hybrid rule engine and contextual LLM classifier (with deterministic fallback).
+3. Compute an explainable risk score (`0–100`) and verify 8 mandatory invariants.
+4. Persist call state, evidence, and invariant results to PostgreSQL; trigger alerts on `CRITICAL` breaches.
+
+**Decision Trade-off:** Separating deterministic rules from the LLM classifier guarantees sub-100ms baseline checks and zero-downtime fallback when external LLM APIs are slow or unreachable.
 
 ## 3. User Interface Design
-A 4-page Streamlit + Plotly dashboard (`src/dashboard/app.py`) consumes live FastAPI endpoints:
-- **Overview & Analytics**: Total/safe/violation/critical counts, compliance %, Avg/P50/P95/P99 latencies, category & severity charts, agent statistics, and recent critical alerts.
-- **Call History & Search**: Filterable by agent, risk level, and call ID.
-- **Call Investigation**: Full turn-by-turn transcript, redacted violation evidence, and per-call invariant pass/fail table.
-- **Live Audit Tester**: Interactive form to test transcripts against `POST /calls/analyze`.
+The Streamlit + Plotly dashboard (`src/dashboard/app.py`) connects to the FastAPI backend and provides four operational views:
+- **Overview & Analytics**: Total/safe/unsafe/critical call counts, compliance rate, Avg/P50/P95/P99 latencies, category and severity charts, per-agent compliance table, and recent critical alerts.
+- **Call History & Search**: Filterable by agent ID, risk level, and call ID.
+- **Call Investigation**: Turn-by-turn transcript, redacted violation evidence, and per-call invariant pass/fail table.
+- **Live Audit Tester**: Interactive payload tester against `POST /calls/analyze`.
 
-## 4. System Architecture and Technical Approach
-Modular 10-stage pipeline (`src/monitoring/pipeline.py`):
-1. **Ingestion & Validation**: Pydantic v2 schemas (`src/ingestion/schemas.py`) reject empty/malformed payloads.
-2. **Normalization**: Canonicalizes speaker roles, normalizes Unicode, and computes SHA-256 content hashes.
-3. **Hybrid Detection**: Configurable regex + multi-turn context rules (`src/detection/rules.py`) paired with an OpenAI-compatible JSON classifier (`src/detection/llm_classifier.py`) featuring `<UNTRUSTED_TRANSCRIPT>` isolation, rate limiting, retries, and deterministic fallback.
-4. **Risk Scoring**: Weighted severity × category multiplier × confidence + repeat-offense bonus (`src/risk/scorer.py`), keeping severity and confidence distinct.
-5. **Persistence & API**: 8-table SQLAlchemy schema with Alembic migrations (`0001_initial`) and FastAPI REST endpoints (`/calls/analyze`, `/calls/batch`, `/calls`, `/violations`, `/metrics`, `/agents`, `/invariants`, `/alerts`, `/health`).
+## 4. System Architecture & Technical Approach
+The pipeline (`src/monitoring/pipeline.py`) is structured into isolated modules:
+- **Ingestion (`src/ingestion/`)**: Pydantic v2 schemas reject blank IDs or empty turns; normalizer canonicalizes roles and NFKC whitespace.
+- **Detection (`src/detection/`)**: Compiled regex + multi-turn context rules (`RuleBasedSafetyEngine`) paired with an OpenAI-compatible JSON classifier (`ContextualLLMClassifier`) that isolates transcripts inside `<UNTRUSTED_TRANSCRIPT>` tags, enforces token-interval rate limiting, and falls back to multi-turn heuristics on timeout/error.
+- **Risk Scoring (`src/risk/scorer.py`)**: `score = min(100, primary + 0.25 * secondary + repeat_bonus)`, where each violation contribution is `severity_weight * category_multiplier * confidence`. `max_severity` and `avg_confidence` are stored separately.
+- **Storage & API (`src/database/`, `src/api/`)**: 8-table SQLAlchemy schema (`agents`, `policies`, `calls`, `conversation_messages`, `violations`, `invariant_results`, `processing_metrics`, `audit_logs`) with Alembic migrations (`0001_initial`) and FastAPI endpoints.
 
-## 5. Invariants, Concurrency and Edge Conditions
-Eight formal invariants (`INV-001`–`INV-008` in `src/verification/invariants.py`) verify unique call IDs, duplicate prevention, no safe classification on unverified PII leaks, `CRITICAL` escalation on verification bypasses, valid severities, evidence/source retention, mandatory alerting on criticals, and recoverable failure logging.
-Concurrency is handled via Redis priority queues (`safecall:calls:critical`, `safecall:calls`, `safecall:calls:dlq`) with local in-memory fallback, exponential backoff retries, Dead-Letter Queueing, and graceful `SIGINT`/`SIGTERM` shutdown.
+## 5. Invariants, Concurrency & Edge Conditions
+Eight formal invariants (`INV-001`–`INV-008` in `src/verification/invariants.py`) are evaluated on every call: unique non-empty `call_id`, idempotent duplicate handling, no safe classification on unverified PII leaks, mandatory `CRITICAL` escalation for verification bypasses, valid severity enums, evidence/source retention, mandatory alerting on criticals, and recoverable `FAILED` status logging.
 
-## 6. Empirical Benchmarks and Performance Metrics
-Measured on 750 held-out synthetic calls (`data/test/test.jsonl`, 4 worker threads, SQLite persistence, deterministic fallback mode):
-- **Throughput**: `51.46 calls/sec` (~4.45M calls/day projected, exceeding the 100k/day = `1.16 calls/sec` target).
+Concurrency is handled via Redis priority queues (`safecall:calls:critical`, `safecall:calls`, `safecall:calls:dlq`) with local in-memory fallback, exponential backoff retries, Dead-Letter Queueing, and `SIGINT`/`SIGTERM` graceful shutdown. Adversarial tests target prompt injections, multi-turn bypasses, invalid payloads (422), and LLM/Redis outages.
+
+## 6. Empirical Benchmarks & Performance Metrics
+Evaluated on 750 held-out synthetic calls (`data/test/test.jsonl`, seed=42, 4 worker threads, SQLite persistence, `LLM_ENABLED=false` fallback mode, Python 3.11.5 on Windows 11):
+- **Throughput**: `51.46 calls/sec` (~4.45M calls/day projected vs. 100k/day = `1.16 calls/sec`).
 - **Latency**: Avg `77.294 ms`, P50 `51.475 ms`, P95 `229.047 ms`, P99 `383.364 ms`.
 - **Reliability**: `0.0%` error rate, `0` invariant failures.
-- **Classification (synthetic test split)**: Precision `1.0000`, Recall `1.0000`, F1 `1.0000` (`TN=479, FP=0, FN=0, TP=271`).
+- **Synthetic Classification**: Precision `1.0000`, Recall `1.0000`, F1 `1.0000` (`TN=479, FP=0, FN=0, TP=271`).
 
-## 7. Trade-Off Analysis and Scalability Limits
-- **Rule + Fallback vs. Live LLM**: Deterministic rules and contextual fallback achieve ~51 calls/sec locally, whereas live external LLM calls add 300–1,200 ms latency and API rate-limit constraints, requiring horizontal worker scaling at 100k/day peak bursts.
-- **SQLite vs. PostgreSQL**: Local dev uses SQLite for zero-setup reproducibility; production Docker Compose uses PostgreSQL 16 + Redis 7 to eliminate SQLite write-lock contention.
-- **Synthetic Data**: Templates validate pipeline invariants and regression metrics but do not reflect real-world ASR transcription noise.
+## 7. Trade-Off Analysis & Scalability Limits
+- **Rules + Fallback vs. Live LLM**: Deterministic rules sustain ~51 calls/sec locally; live external LLM APIs add 300–1,200 ms latency and rate limits.
+- **10x Bottlenecks & Remediation**: At 10x scale (~1M calls/day or heavy burst), SQLite write locks and single-node Redis connections saturate. Switching to PostgreSQL 16 + PgBouncer, horizontal worker pods, and async batching removes the write bottleneck.
 
-## 8. AI Assistance Audit Log
-- **AI Tool & Purpose**: Used AI coding assistance (Gemini / Antigravity) to scaffold the modular repository, Pydantic schemas, SQLAlchemy models, synthetic data generator, and test suites.
-- **Genuine Flaw Identified**: In `src/database/repository.py`, `CallAuditRepository.ensure_agent()` initially used a naive check-then-insert (`db.get()` followed by `db.add()`), assuming sequential execution.
-- **How Identified**: Running `pytest` integration test `test_batch_and_worker_pool_with_redis_fallback` with 4 concurrent worker threads triggered `sqlite3.IntegrityError: UNIQUE constraint failed: agents.agent_id`, causing 3 of 6 jobs to fail and retry.
-- **Correction & Verification**: Wrapped agent creation in a nested transaction savepoint (`with self.db.begin_nested():`) catching `IntegrityError` and re-fetching the winning row. Re-running `pytest` verified all 22 tests pass cleanly.
+## 8. AI Assistance Audit Log (Mandatory)
+- **Tools Used**: Gemini / Antigravity coding assistant for initial module scaffolding, SQLAlchemy schema generation, and test boilerplate.
+- **Flaw Identified**: In `src/database/repository.py`, `CallAuditRepository.ensure_agent()` initially used a non-atomic `db.get()` followed by `db.add()`.
+- **Diagnosis & Fix**: Under `test_batch_and_worker_pool_with_redis_fallback` (4 concurrent threads), simultaneous inserts for the same `agent_id` raised `sqlite3.IntegrityError: UNIQUE constraint failed: agents.agent_id`. Fixed by wrapping the insert in a nested transaction savepoint (`with self.db.begin_nested():`) and catching `IntegrityError` to re-fetch the committed row. Verified with all 22 pytest cases passing.

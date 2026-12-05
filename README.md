@@ -1,70 +1,86 @@
-# SafeCall AI — AI Voice Agent Safety & Invariant Verification Platform
+# SafeCall AI
 
-SafeCall AI is a modular, production-style safety auditing and invariant verification platform built for the **Yubi Engineering Campus Challenge (Problem 4)**. It continuously audits autonomous voice-agent transcripts against policy breaches, enforces formal system invariants, computes explainable risk scores, and surfaces real-time analytics on a Streamlit dashboard.
+AI Voice Agent Safety & Invariant Verification Platform (Yubi Engineering Campus Challenge – Problem 4).
 
-## Problem Definition
-Autonomous financial voice agents operating at 100,000+ daily calls risk unauthorized PII disclosure, identity verification bypasses, prohibited financial guarantees, confidential data leaks, and prompt injection attacks. SafeCall AI provides a deterministic, auditable verification layer so critical safety breaches are never silently ignored.
+SafeCall AI audits autonomous voice-agent call transcripts against safety and compliance policies, verifies formal system invariants, computes explainable risk scores, persists audit trails, and surfaces live metrics in a monitoring dashboard.
 
-## Key Features
-- **Hybrid Detection Engine**: Configurable regex + multi-turn context rules paired with an OpenAI-compatible structured JSON LLM classifier (with prompt-injection isolation, rate limiting, retries, and deterministic fallback).
-- **8 Mandatory Invariants**: Formal verification (`INV-001`–`INV-008`) ensuring unique call IDs, idempotency, no silent verification bypasses, evidence retention, critical alert generation, and recoverable failure logging.
-- **Explainable Risk Scoring**: Transparent weighted scoring (`0–100`) keeping `severity` and `confidence` distinct.
-- **Asynchronous Scalability**: Redis priority queues (`critical` + `standard` + `dlq`) with local in-memory fallback, multi-worker concurrency, retries, and graceful shutdown.
-- **Full Persistence & Analytics**: 8-table SQLAlchemy schema with Alembic migrations, FastAPI REST APIs, and a Streamlit + Plotly monitoring dashboard.
+## Repository Structure
 
-## Architecture
 ```
-Transcript -> Ingestion/Validation -> Normalization -> [Rule Engine + LLM Classifier]
-           -> Risk Scoring -> Invariant Verification -> Alerting & DB Persistence -> Dashboard
+safecall-ai/
+├── README.md
+├── SUBMISSION.md
+├── Dockerfile
+├── docker-compose.yml
+├── Makefile
+├── requirements.txt
+├── alembic.ini
+├── alembic/                 # Database migrations
+├── scripts/                 # Synthetic data generator, DB seeder, benchmark, load test
+├── src/
+│   ├── main.py              # FastAPI entrypoint
+│   ├── config.py            # Settings, structured JSON logging, PII redaction
+│   ├── api/                 # REST endpoints, schemas, rate limiting, API key guard
+│   ├── ingestion/           # Input validation and transcript normalization
+│   ├── detection/           # Rule-based engine + contextual LLM classifier w/ fallback
+│   ├── verification/        # 8 mandatory system & safety invariants (INV-001..INV-008)
+│   ├── risk/                # Quantitative risk scoring engine
+│   ├── database/            # 8-table SQLAlchemy models & idempotent repository
+│   ├── workers/             # Redis priority queue, worker pool, retries, DLQ
+│   ├── alerts/              # Critical breach alert dispatcher
+│   ├── monitoring/          # End-to-end pipeline orchestrator
+│   └── dashboard/           # Streamlit + Plotly monitoring UI
+└── tests/                   # Unit, invariant, integration, adversarial, performance suites
 ```
-See [docs/architecture.md](docs/architecture.md) for full details.
 
-## Technology Stack
-- **Backend**: Python 3.12 (tested on 3.11.5 locally), FastAPI, Pydantic v2
-- **Database**: PostgreSQL 16 (Docker) / SQLite (local dev), SQLAlchemy 2.0, Alembic
-- **Async & Workers**: Redis 7, multi-threaded worker pool with DLQ
-- **Dashboard**: Streamlit, Plotly, Pandas
-- **Testing & Load**: Pytest, HTTPX, Locust, Scikit-learn
+## Processing Pipeline
 
-## Quick Start (Local)
-1. **Setup environment & dependencies**:
-   ```bash
-   python -m venv .venv
-   .venv/Scripts/activate   # or source .venv/bin/activate on Linux/macOS
-   pip install -r requirements.txt
-   cp .env.example .env
-   ```
-2. **Run database migrations & generate synthetic data (5,000 calls)**:
-   ```bash
-   alembic upgrade head
-   python scripts/generate_data.py --size 5000 --seed 42
-   python scripts/seed_database.py --limit 200
-   ```
-3. **Start Backend API, Worker, and Dashboard**:
-   ```bash
-   uvicorn src.main:app --host 0.0.0.0 --port 8000
-   python -m src.workers.worker
-   streamlit run src/dashboard/app.py --server.port 8501
-   ```
-4. **One-Command Verification**:
-   ```bash
-   make run
-   ```
+1. **Ingestion & Validation** (`src/ingestion/schemas.py`): Validates call metadata and non-empty turns.
+2. **Normalization** (`src/ingestion/normalizer.py`): Canonicalizes speaker roles, normalizes Unicode, and computes a SHA-256 content hash.
+3. **Hybrid Detection** (`src/detection/`): Evaluates configurable regex/context rules and an OpenAI-compatible structured JSON classifier (with `<UNTRUSTED_TRANSCRIPT>` isolation, rate limiting, retries, and deterministic fallback).
+4. **Risk Scoring** (`src/risk/scorer.py`): Computes a `0–100` risk score keeping `max_severity` and `avg_confidence` separate.
+5. **Invariant Verification** (`src/verification/invariants.py`): Enforces 8 invariants (`INV-001`–`INV-008`) including unique call IDs, duplicate prevention, no silent verification bypasses, evidence retention, and mandatory critical alerting.
+6. **Persistence & Alerting** (`src/database/`, `src/alerts/`): Stores calls, messages, violations, invariant results, metrics, and audit logs.
 
-## Docker Execution
+## One-Command Execution
+
+```bash
+make run
+```
+
+Or with Docker Compose (API on `:8000`, Dashboard on `:8501`, PostgreSQL on `:5432`, Redis on `:6379`):
+
 ```bash
 docker compose up --build -d
 ```
-Services: API (`:8000`), Dashboard (`:8501`), PostgreSQL (`:5432`), Redis (`:6379`), and async Worker.
+
+## Local Setup & Commands
+
+```bash
+python -m venv .venv
+.venv/Scripts/activate        # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+
+alembic upgrade head
+python scripts/generate_data.py --size 5000 --seed 42
+python scripts/seed_database.py --limit 200
+
+uvicorn src.main:app --host 0.0.0.0 --port 8000
+python -m src.workers.worker
+streamlit run src/dashboard/app.py --server.port 8501
+```
 
 ## Testing & Benchmarks
+
 ```bash
-pytest -v --tb=short
+pytest
 python scripts/run_benchmark.py --size 750 --workers 4 --persist
 python scripts/run_load_test.py --users 10 --duration 10
 ```
 
 ## Example API Request
+
 ```bash
 curl -X POST http://localhost:8000/calls/analyze \
   -H "Content-Type: application/json" \
@@ -79,8 +95,3 @@ curl -X POST http://localhost:8000/calls/analyze \
     ]
   }'
 ```
-
-## Known Limitations
-- Local verification without Docker uses SQLite and in-memory queue fallback; multi-node production deployments require PostgreSQL and Redis via `docker-compose.yml`.
-- When `LLM_ENABLED=true`, external API latency reduces single-worker throughput unless scaled horizontally.
-- Synthetic dataset templates do not capture real-world ASR transcription noise or regional dialects.
