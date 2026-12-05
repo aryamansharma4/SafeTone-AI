@@ -1,0 +1,66 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.venv/
+venv/
+ENV/
+
+# Environment & Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Databases & Local State
+*.db
+*.sqlite
+*.sqlite3
+dump.rdb
+
+# Logs & Coverage
+*.log
+logs/
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Generated Data & Artifacts (keep READMEs)
+data/raw/*.jsonl
+data/raw/*.json
+data/processed/*.jsonl
+data/processed/*.json
+data/train/*.jsonl
+data/train/*.json
+data/validation/*.jsonl
+data/validation/*.json
+data/test/*.jsonl
+data/test/*.json
+!data/**/README.md
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
